@@ -1,19 +1,13 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 広告（AdMob 差し替え前提のテスト実装）
-/// 本番では Google Mobile Ads SDK の RewardedAd / InterstitialAd に差し替える（docs/ADS.md）。
-/// 本番広告IDの設定はオーナー承認後。現状は「テスト広告」画面を数秒表示する。
+// MARK: - 広告
+/// リリースビルド: Google Mobile Ads SDK（AdMobBridge）で本番広告を表示。
+/// デバッグビルド: 無効トラフィック防止のため本番広告は出さず、「テスト表示」画面で流れを確認する。
 @MainActor
 final class AdService: ObservableObject {
     static let shared = AdService()
-    /// 広告を出せる状態か。AdMob SDK 接続前のリリースビルドでは false にして、
-    /// 「テスト表示」の仮広告や広告ボタンが審査・本番で出ないようにする（審査ガイドライン 2.1）。
-    #if DEBUG
     static let available = true
-    #else
-    static let available = false   // AdMob 接続後に true へ（オーナー承認事項）
-    #endif
     struct Request: Identifiable { let id = UUID(); let rewarded: Bool; let placement: String; let done: (Bool) -> Void }
     @Published var current: Request? { didSet { present() } }
     private var window: UIWindow?
@@ -31,11 +25,21 @@ final class AdService: ObservableObject {
     func showRewarded(_ placement: String, done: @escaping (Bool) -> Void) {
         guard AdService.available else { done(false); return }
         AudioEngine.shared.duck(true)
-        current = Request(rewarded: true, placement: placement) { ok in AudioEngine.shared.duck(false); if ok { Meta.shared.noteRewardedWatched() }; done(ok) }
+        let finish: (Bool) -> Void = { ok in AudioEngine.shared.duck(false); if ok { Meta.shared.noteRewardedWatched() }; done(ok) }
+        #if DEBUG
+        current = Request(rewarded: true, placement: placement, done: finish)
+        #else
+        AdMobBridge.shared.showRewarded(finish)
+        #endif
     }
     func showInterstitial(_ placement: String, done: @escaping () -> Void) {
         guard AdService.available else { done(); return }
+        #if DEBUG
         current = Request(rewarded: false, placement: placement) { _ in done() }
+        #else
+        AudioEngine.shared.duck(true)
+        AdMobBridge.shared.showInterstitial { AudioEngine.shared.duck(false); done() }
+        #endif
     }
 }
 

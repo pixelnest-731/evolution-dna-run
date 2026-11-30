@@ -26,7 +26,7 @@ struct ShopView: View {
             }
 
             header("🛒 スペシャル")
-            ForEach(IAPItem.all) { i in
+            ForEach(IAPItem.all.filter { AdService.available || !$0.id.hasSuffix(".noads") }) { i in
                 row(icon: i.icon, color: i.consumable ? .orange : .purple, title: i.title, detail: i.detail, use: i.use, tag: i.tag) {
                     if shop.owned(i) {
                         Text("購入済み").font(DS.font(14, .bold)).foregroundStyle(.white.opacity(0.7)).frame(width: 96)

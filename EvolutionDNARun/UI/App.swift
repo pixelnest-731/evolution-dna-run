@@ -4,7 +4,12 @@ import SceneKit
 @main
 struct EvolutionDNARunApp: App {
     init() { _ = Shop.shared }   // 起動直後から未処理の購入(Transaction.updates)を受け取る
-    var body: some Scene { WindowGroup { RootView().preferredColorScheme(.dark).statusBarHidden() } }
+    var body: some Scene { WindowGroup { RootView().preferredColorScheme(.dark).statusBarHidden().task { startAds() } } }
+    @MainActor private func startAds() {
+        #if !DEBUG
+        AdMobBridge.shared.start()
+        #endif
+    }
 }
 
 /// AI社員08: デザインシステム（オーナー提供のデザイン参考画像に準拠）
