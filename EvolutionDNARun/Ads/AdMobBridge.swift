@@ -39,10 +39,14 @@ final class AdMobBridge: NSObject, FullScreenContentDelegate {
             }
         }
     }
+    private var loadingRewarded = false
     private func loadRewarded() {
+        guard !loadingRewarded, rewarded == nil else { return }
+        loadingRewarded = true
         RewardedAd.load(with: rewardedID, request: Request()) { [weak self] ad, _ in
             Task { @MainActor in
                 guard let self else { return }
+                self.loadingRewarded = false
                 self.rewarded = ad; ad?.fullScreenContentDelegate = self
                 if ad == nil { self.retry { $0.loadRewarded() } } else { self.retryDelay = 30 }
             }
@@ -64,13 +68,32 @@ final class AdMobBridge: NSObject, FullScreenContentDelegate {
         onDismiss = { [weak self] in done(); self?.loadInterstitial() }
         ad.present(from: root)
     }
-    /// 広告が用意できないとき（配信開始前など）は、プレイヤーを困らせないよう報酬をそのまま付与する。
+    /// 報酬は広告を最後まで見たときだけ付与する。未準備なら最大8秒読み込みを待ち、それでも無理なら付与せず案内を出す。
     func showRewarded(_ done: @escaping (Bool) -> Void) {
-        guard let ad = rewarded, let root else { done(true); loadRewarded(); return }
+        if let ad = rewarded, let root { present(ad, from: root, done); return }
+        if !started { startIfAllowed() }
+        loadRewarded()
+        waitForRewarded(remaining: 16, done)
+    }
+    private func waitForRewarded(remaining: Int, _ done: @escaping (Bool) -> Void) {
+        if let ad = rewarded, let root { present(ad, from: root, done); return }
+        guard remaining > 0 else { done(false); showUnavailable(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { done(false); return }
+            self.waitForRewarded(remaining: remaining - 1, done)
+        }
+    }
+    private func present(_ ad: RewardedAd, from root: UIViewController, _ done: @escaping (Bool) -> Void) {
         rewarded = nil
         var earned = false
         onDismiss = { [weak self] in done(earned); self?.loadRewarded() }
         ad.present(from: root) { earned = true }
+    }
+    private func showUnavailable() {
+        guard let root else { return }
+        let a = UIAlertController(title: "広告を読み込めませんでした", message: "通信状況を確認して、少し時間をおいてからもう一度お試しください。", preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "OK", style: .default))
+        root.present(a, animated: true)
     }
     nonisolated func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
         Task { @MainActor in self.onDismiss?(); self.onDismiss = nil }
